@@ -26,7 +26,7 @@ mac:
         - x64
   artifactName: Naiwa-Desktop-Pet-${version}-${arch}.${ext}
 dmg:
-  title: 奶蛙桌宠 ${version}
+  title: 奶蛙桌宠 ${version} (${arch})
   contents:
     - x: 130
       y: 220

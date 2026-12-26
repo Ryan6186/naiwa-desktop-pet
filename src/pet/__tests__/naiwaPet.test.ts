@@ -31,7 +31,8 @@ import NaiwaDesktopPetDefault, {
   smoothShortestAngle,
   stepSpringAxis,
 } from '../NaiwaDesktopPet';
-import naiwaPetSrc from '../NaiwaDesktopPet.tsx?raw';
+import rawNaiwaPetSrc from '../NaiwaDesktopPet.tsx?raw';
+const naiwaPetSrc = rawNaiwaPetSrc.replace(/\r\n/g, '\n');
 import {
   NAIWA_SIZE_PRESETS,
   NaiwaSizeControlModule,

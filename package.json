@@ -22,7 +22,7 @@
     "test": "vitest run",
     "package:zip": "node scripts/package-source-zip.mjs",
     "build:mac": "pnpm build && electron-builder --mac dmg --arm64",
-    "build:mac:all": "pnpm build && electron-builder --mac dmg --arm64 --x64",
+    "build:mac:all": "pnpm build && electron-builder --mac dmg --arm64 && electron-builder --mac dmg --x64",
     "build:win": "pnpm build && electron-builder --win nsis portable --x64"
   },
   "dependencies": {

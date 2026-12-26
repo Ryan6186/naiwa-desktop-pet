@@ -1,12 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const petSrc = readFileSync(new URL('../NaiwaDesktopPet.tsx', import.meta.url), 'utf8');
-const mainSrc = readFileSync(new URL('../../../electron/main.ts', import.meta.url), 'utf8');
-const ciSrc = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-const releaseSrc = readFileSync(new URL('../../../.github/workflows/release.yml', import.meta.url), 'utf8');
-const installMacSrc = readFileSync(new URL('../../../scripts/install-mac.sh', import.meta.url), 'utf8');
-const installWinSrc = readFileSync(new URL('../../../scripts/install-win.ps1', import.meta.url), 'utf8');
+const readUtf8 = (rel: string) =>
+  readFileSync(new URL(rel, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+const petSrc = readUtf8('../NaiwaDesktopPet.tsx');
+const mainSrc = readUtf8('../../../electron/main.ts');
+const ciSrc = readUtf8('../../../.github/workflows/ci.yml');
+const releaseSrc = readUtf8('../../../.github/workflows/release.yml');
+const installMacSrc = readUtf8('../../../scripts/install-mac.sh');
+const installWinSrc = readUtf8('../../../scripts/install-win.ps1');
 
 describe('Final Review Important Fixes #2, #3, #4, #7, #8, #9, #10', () => {
   it('Fix #2 & #4: uses offline/tray copy and dismisses Electron popover on window blur', () => {
