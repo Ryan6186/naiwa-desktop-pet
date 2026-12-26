@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-source:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm package:zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source-zip
+          path: release/naiwa-desktop-pet-src-*.zip
+
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm test
+      - run: pnpm build:mac:all
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-installers
+          path: release/Naiwa-Desktop-Pet-*.dmg
+
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile || pnpm install
+      - run: pnpm test
+      - run: pnpm build:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: win-installers
+          path: |
+            release/Naiwa-Desktop-Pet-Setup-*.exe
+            release/Naiwa-Desktop-Pet-*-portable.exe
+
+  publish-release:
+    needs: [build-source, build-mac, build-win]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "奶蛙桌宠 ${{ github.ref_name }}"
+          draft: false
+          prerelease: false
+          files: |
+            artifacts/*
+          body: |
+            ## 奶蛙桌宠（Naiwa Desktop Pet）${{ github.ref_name }}
+
+            纯离线、透明置顶悬浮的跨平台 2D 实时互动桌宠，完整保留 60fps 弹簧物理、360° 眼神追踪、10 个定制待机动作（5 猎奇搞笑 + 5 正式督学）、微缩布景 SVG 道具层、65%–165% 实时缩放与雷霆笑声。
+
+            ### 一键下载安装（推荐）
+
+            | 你的电脑 | 下载哪个文件 | 安装方式 |
+            |---|---|---|
+            | **macOS (Apple Silicon M1/M2/M3/M4)** | `Naiwa-Desktop-Pet-*-arm64.dmg` | 双击打开，把「奶蛙桌宠」拖进 Applications |
+            | **macOS (Intel 芯片)** | `Naiwa-Desktop-Pet-*-x64.dmg` | 双击打开，把「奶蛙桌宠」拖进 Applications |
+            | **Windows (标准安装版)** | `Naiwa-Desktop-Pet-Setup-*.exe` | 双击下一步安装，自动创建桌面快捷方式 |
+            | **Windows (绿色便携版)** | `Naiwa-Desktop-Pet-*-portable.exe` | 无需安装，双击即用 |
+            | **源码压缩包** | `naiwa-desktop-pet-src-*.zip` | 开源学习与二次开发 |
+
+            > **开源未签名首次打开提示**：
+            > - **macOS**：首次打开如提示“无法验证开发者 / 已损坏”，前往 `系统设置 → 隐私与安全性 → 仍要打开`，或在终端执行 `xattr -cr "/Applications/奶蛙桌宠.app"` 即可；也可以直接用终端一行自动安装：
+            >   ```bash
+            >   curl -fsSL https://raw.githubusercontent.com/Ryan6186/naiwa-desktop-pet/main/scripts/install-mac.sh | bash
+            >   ```
+            > - **Windows**：如弹出 SmartScreen 蓝屏保护，点「更多信息 → 仍要运行」。
+            > - 详细图文与 AI 一键帮装说明见仓库内 [INSTALL.md](https://github.com/Ryan6186/naiwa-desktop-pet/blob/main/INSTALL.md)。
