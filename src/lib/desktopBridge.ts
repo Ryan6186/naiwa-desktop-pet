@@ -30,6 +30,7 @@ export interface DesktopTrayCommand {
 export interface NaiwaDesktopApi {
   readonly isElectron: boolean;
   setIgnoreMouseEvents(ignore: boolean, forward?: boolean): void;
+  focusWindow(): void;
   syncTrayState(state: DesktopTrayState): void;
   getAutoLaunch(): Promise<boolean>;
   setAutoLaunch(enabled: boolean): Promise<boolean>;
@@ -46,6 +47,7 @@ declare global {
 const NOOP_BRIDGE: NaiwaDesktopApi = {
   isElectron: false,
   setIgnoreMouseEvents: () => undefined,
+  focusWindow: () => undefined,
   syncTrayState: () => undefined,
   getAutoLaunch: async () => false,
   setAutoLaunch: async () => false,

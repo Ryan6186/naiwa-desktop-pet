@@ -26,7 +26,7 @@ import {
   useState,
 } from 'react';
 import { notifyGlassToast } from '../components/SonnerGlassToaster';
-import { getDesktopBridge } from '../lib/desktopBridge';
+import { getDesktopBridge, isElectronDesktop } from '../lib/desktopBridge';
 import { playQuietCraftFeedback } from '../lib/studyCraft';
 import { newUuid7 } from '../lib/uuid';
 import { loadCachedMotivationPrefs, motivationApi, saveCachedMotivationPrefs } from './api';
@@ -1740,7 +1740,11 @@ export function performHideNaiwaPet(
     },
   );
 
-  notifyGlassToast('奶娃已暂时隐藏，可随时在设置中重新开启', 'info', {
+  const hideToastMsg = isElectronDesktop()
+    ? '奶娃已隐藏至系统托盘，随时点击托盘图标恢复'
+    : '奶娃已暂时隐藏，可随时重新开启';
+
+  notifyGlassToast(hideToastMsg, 'info', {
     duration: 5200,
     action: {
       label: '撤销',
@@ -3459,9 +3463,12 @@ export function NaiwaDesktopPet({
     return () => window.clearTimeout(timer);
   }, [state.xpBadge]);
 
-  // Close popover on Escape or outside pointerdown
+  // Close popover on Escape, outside pointerdown, or Electron window blur (clicking another desktop app)
   useEffect(() => {
     if (!menuOpen || typeof document === 'undefined') return;
+    if (isElectronDesktop()) {
+      getDesktopBridge().focusWindow();
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenuOpen(false);
@@ -3475,11 +3482,18 @@ export function NaiwaDesktopPet({
         setMenuOpen(false);
       }
     };
+    const handleWindowBlur = () => {
+      if (isElectronDesktop()) {
+        setMenuOpen(false);
+      }
+    };
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [menuOpen]);
 
@@ -3840,7 +3854,7 @@ export function NaiwaDesktopPet({
         // NEVER celebrate on failed feed!
         dispatch({
           type: 'SHOW_BUBBLE',
-          text: '投喂失败，请检查网络连接后重试',
+          text: '投喂失败，请稍后重试',
           tone: 'default',
           durationMs: 3600,
         });

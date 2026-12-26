@@ -35,6 +35,7 @@ export interface ClickThroughController {
   setDragging(active: boolean): void;
   setModalOpen(open: boolean): void;
   updatePointer(x: number, y: number, interactiveRects: readonly HitRect[]): void;
+  reevaluate(interactiveRects?: readonly HitRect[]): void;
   getIgnored(): boolean;
   reset(): void;
 }
@@ -42,15 +43,18 @@ export interface ClickThroughController {
 /**
  * Deduplicated click-through state controller for transparent Electron desktop overlays.
  * Guarantees click-through stays disabled while dragging or while a modal is open,
+ * immediately re-evaluates against the last known pointer position when locks release or UI unmounts,
  * and avoids redundant IPC calls when hover state does not change.
  */
 export function createClickThroughController(
   setIgnore: (ignore: boolean, forward: boolean) => void,
   paddingPx = 6,
+  getRects?: () => readonly HitRect[],
 ): ClickThroughController {
   let ignored = true;
   let dragging = false;
   let modalOpen = false;
+  let lastPointer: { x: number; y: number } | null = null;
 
   const applyIgnored = (next: boolean) => {
     if (next === ignored) return;
@@ -58,28 +62,39 @@ export function createClickThroughController(
     setIgnore(next, true);
   };
 
+  const evaluateCurrent = (explicitRects?: readonly HitRect[]) => {
+    if (dragging || modalOpen) {
+      applyIgnored(false);
+      return;
+    }
+    const rects = explicitRects ?? getRects?.();
+    if (!rects) return;
+    if (!lastPointer) {
+      applyIgnored(true);
+      return;
+    }
+    const inside = isPointInInteractiveRects(lastPointer.x, lastPointer.y, rects, paddingPx);
+    applyIgnored(!inside);
+  };
+
   return {
     setDragging(active: boolean) {
       dragging = active;
-      if (dragging || modalOpen) {
-        applyIgnored(false);
-      }
+      evaluateCurrent();
     },
 
     setModalOpen(open: boolean) {
       modalOpen = open;
-      if (dragging || modalOpen) {
-        applyIgnored(false);
-      }
+      evaluateCurrent();
     },
 
     updatePointer(x: number, y: number, interactiveRects: readonly HitRect[]) {
-      if (dragging || modalOpen) {
-        applyIgnored(false);
-        return;
-      }
-      const inside = isPointInInteractiveRects(x, y, interactiveRects, paddingPx);
-      applyIgnored(!inside);
+      lastPointer = { x, y };
+      evaluateCurrent(interactiveRects);
+    },
+
+    reevaluate(interactiveRects?: readonly HitRect[]) {
+      evaluateCurrent(interactiveRects);
     },
 
     getIgnored() {
@@ -89,6 +104,7 @@ export function createClickThroughController(
     reset() {
       dragging = false;
       modalOpen = false;
+      lastPointer = null;
       applyIgnored(true);
     },
   };

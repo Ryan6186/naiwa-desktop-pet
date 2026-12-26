@@ -12,6 +12,7 @@ import {
   isElectronDesktop,
   type DesktopThemeMode,
 } from './lib/desktopBridge';
+import { createFocusSessionGuard } from './lib/focusSessionGuard';
 import { newUuid7 } from './lib/uuid';
 import {
   loadCachedMotivationPrefs,
@@ -63,6 +64,7 @@ export function App() {
   const [focusRemainingSec, setFocusRemainingSec] = useState<number | null>(null);
   const [focusPaused, setFocusPaused] = useState(false);
   const focusPlannedMinRef = useRef(5);
+  const focusGuardRef = useRef(createFocusSessionGuard());
 
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
@@ -110,9 +112,13 @@ export function App() {
   useEffect(() => {
     if (!isElectron) return;
     const bridge = getDesktopBridge();
-    const ctrl = createClickThroughController((ignore, forward) => {
-      bridge.setIgnoreMouseEvents(ignore, forward);
-    }, 8);
+    const ctrl = createClickThroughController(
+      (ignore, forward) => {
+        bridge.setIgnoreMouseEvents(ignore, forward);
+      },
+      8,
+      collectInteractiveRects,
+    );
     clickThroughRef.current = ctrl;
 
     const handlePoint = (x: number, y: number) => {
@@ -130,10 +136,20 @@ export function App() {
     };
   }, [isElectron]);
 
-  // Keep click-through disabled whenever a modal is open
+  // Keep click-through disabled whenever a modal is open, and re-evaluate immediately when UI surfaces mount/unmount
   useEffect(() => {
-    clickThroughRef.current?.setModalOpen(growthOpen || settingsOpen);
-  }, [growthOpen, settingsOpen]);
+    const ctrl = clickThroughRef.current;
+    if (!ctrl) return;
+    ctrl.setModalOpen(growthOpen || settingsOpen);
+    if (growthOpen || settingsOpen) {
+      getDesktopBridge().focusWindow();
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      ctrl.reevaluate(collectInteractiveRects());
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [growthOpen, settingsOpen, prefs.pet_enabled, focusRemainingSec]);
 
   const handleNotify = useCallback((msg: string) => {
     notifyGlassToast(msg, 'info');
@@ -263,15 +279,17 @@ export function App() {
     });
   }, [isElectron, handleChangeTheme, handleResetPosition, handleToggleSound, handleToggleStyle]);
 
-  // Local 5-minute focus countdown engine
+  // Local 5-minute focus countdown engine (mutex-guarded against rapid double-clicks & timer overlap)
   const completeFocusSession = useCallback(async () => {
+    const sourceId = focusGuardRef.current.tryComplete();
+    if (!sourceId) return;
     const minutes = focusPlannedMinRef.current;
     setFocusRemainingSec(null);
     setFocusPaused(false);
     const resp = await motivationApi.recordEvent({
       event_type: 'focus_complete',
       focus_minutes: minutes,
-      source_id: `focus:${newUuid7()}`,
+      source_id: sourceId,
     });
     const refreshed = await motivationApi.dashboard();
     setDashboard(refreshed);
@@ -299,6 +317,7 @@ export function App() {
   const handleStartQuickFocus = useCallback((minutes: number) => {
     const safeMin = Math.max(1, Math.min(60, Math.round(minutes)));
     focusPlannedMinRef.current = safeMin;
+    focusGuardRef.current.startSession();
     setFocusPaused(false);
     setFocusRemainingSec(safeMin * 60);
     stopNaiwaThunderLaugh();
@@ -306,6 +325,7 @@ export function App() {
   }, []);
 
   const handleCancelFocus = useCallback(() => {
+    focusGuardRef.current.cancelSession();
     setFocusRemainingSec(null);
     setFocusPaused(false);
     emitPetEvent({ type: 'focus:pause' });

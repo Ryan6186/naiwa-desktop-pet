@@ -75,4 +75,34 @@ describe('clickThroughController (Review Focus #3: drag-lock, modal-lock & dedup
     ctrl.updatePointer(5, 5, []);
     expect(ctrl.getIgnored()).toBe(true);
   });
+
+  it('re-evaluates hit-testing immediately on setModalOpen(false), setDragging(false), and reevaluate() without waiting for pointer move (Review Fix #1)', () => {
+    const setIgnore = vi.fn();
+    let currentRects: HitRect[] = [PET_RECT];
+    const ctrl = createClickThroughController(setIgnore, 6, () => currentRects);
+
+    // Pointer sits over empty desktop (50, 50) while modal opens, then modal closes via Escape without moving pointer
+    ctrl.updatePointer(50, 50, currentRects);
+    ctrl.setModalOpen(true);
+    expect(ctrl.getIgnored()).toBe(false);
+
+    ctrl.setModalOpen(false);
+    // Must immediately return to ignored=true without another updatePointer call
+    expect(ctrl.getIgnored()).toBe(true);
+    expect(setIgnore).toHaveBeenLastCalledWith(true, true);
+
+    // Drag ends with pointer outside PET_RECT -> immediately restores ignored=true
+    ctrl.setDragging(true);
+    ctrl.updatePointer(20, 20, currentRects);
+    expect(ctrl.getIgnored()).toBe(false);
+    ctrl.setDragging(false);
+    expect(ctrl.getIgnored()).toBe(true);
+
+    // Pet hides while pointer rests on where pet used to be -> reevaluate() restores ignored=true
+    ctrl.updatePointer(1050, 650, currentRects);
+    expect(ctrl.getIgnored()).toBe(false);
+    currentRects = [];
+    ctrl.reevaluate();
+    expect(ctrl.getIgnored()).toBe(true);
+  });
 });

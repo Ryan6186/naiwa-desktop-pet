@@ -11,7 +11,12 @@ import {
   screen,
   Tray,
 } from 'electron';
-import { resolveProtocolFilePath, toWindowLocalCursor } from './windowGeometry';
+import {
+  buildProtocolResponseHeaders,
+  isAllowedIpcSender,
+  resolveProtocolFilePath,
+  toWindowLocalCursor,
+} from './windowGeometry';
 
 type DesktopThemeMode = 'light' | 'sepia' | 'dark';
 
@@ -49,6 +54,9 @@ const hasSingleInstanceLock = isSmokeTest ? true : app.requestSingleInstanceLock
 if (!hasSingleInstanceLock) {
   app.quit();
 }
+
+const devUrl = process.env.VITE_DEV_SERVER_URL;
+const allowedOrigin = devUrl ? new URL(devUrl).origin : `${APP_SCHEME}://app`;
 
 let overlayWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -92,10 +100,28 @@ function sendTrayCommand(cmd: { type: string; theme?: DesktopThemeMode }): void 
   overlayWindow.webContents.send('desktop:tray-command', cmd);
 }
 
+function ensureOverlayShownInactive(): void {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  if (!overlayWindow.isVisible()) {
+    overlayWindow.showInactive();
+  }
+}
+
+function focusOverlayForModal(): void {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  applyIgnoreMouse(false);
+  overlayWindow.show();
+  overlayWindow.focus();
+}
+
 function syncWindowToPrimaryWorkArea(): void {
   if (!overlayWindow || overlayWindow.isDestroyed()) return;
   const workArea = screen.getPrimaryDisplay().workArea;
+  // Temporarily allow resize so Windows honors setBounds on display/DPI changes
+  overlayWindow.setResizable(true);
   overlayWindow.setBounds(workArea, false);
+  overlayWindow.setResizable(false);
+  lastSentCursor = null;
 }
 
 function applyIgnoreMouse(ignore: boolean, forward = true): void {
@@ -114,11 +140,19 @@ function rebuildTrayMenu(): void {
   const menu = Menu.buildFromTemplate([
     {
       label: trayState.visible ? '隐藏奶蛙' : '召唤奶蛙',
-      click: () => sendTrayCommand({ type: 'toggle-visible' }),
+      click: () => {
+        if (!trayState.visible) {
+          ensureOverlayShownInactive();
+        }
+        sendTrayCommand({ type: 'toggle-visible' });
+      },
     },
     {
       label: '重置位置到右下角',
-      click: () => sendTrayCommand({ type: 'reset-position' }),
+      click: () => {
+        ensureOverlayShownInactive();
+        sendTrayCommand({ type: 'reset-position' });
+      },
     },
     { type: 'separator' },
     {
@@ -158,14 +192,14 @@ function rebuildTrayMenu(): void {
     {
       label: '成长档案与诗签',
       click: () => {
-        applyIgnoreMouse(false);
+        focusOverlayForModal();
         sendTrayCommand({ type: 'open-growth' });
       },
     },
     {
       label: '打开设置',
       click: () => {
-        applyIgnoreMouse(false);
+        focusOverlayForModal();
         sendTrayCommand({ type: 'open-settings' });
       },
     },
@@ -234,12 +268,7 @@ function registerAppProtocol(): void {
       const data = await fs.promises.readFile(resolved.filePath);
       return new Response(data, {
         status: 200,
-        headers: {
-          'Content-Type': resolved.mimeType,
-          'Content-Length': String(data.byteLength),
-          'Accept-Ranges': 'bytes',
-          'Cache-Control': 'no-cache',
-        },
+        headers: buildProtocolResponseHeaders(resolved.mimeType, data.byteLength),
       });
     } catch {
       return new Response('Not Found', { status: 404 });
@@ -271,7 +300,7 @@ function createOverlayWindow(): BrowserWindow {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       backgroundThrottling: false,
     },
   });
@@ -289,15 +318,8 @@ function createOverlayWindow(): BrowserWindow {
 
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
-  const devUrl = process.env.VITE_DEV_SERVER_URL;
-  const allowedOrigin = devUrl ? new URL(devUrl).origin : `${APP_SCHEME}://app`;
-
   win.webContents.on('will-navigate', (event, targetUrl) => {
-    try {
-      if (new URL(targetUrl).origin !== allowedOrigin) {
-        event.preventDefault();
-      }
-    } catch {
+    if (!isAllowedIpcSender(targetUrl, allowedOrigin)) {
       event.preventDefault();
     }
   });
@@ -324,7 +346,7 @@ function createOverlayWindow(): BrowserWindow {
 if (hasSingleInstanceLock) {
   app.on('second-instance', () => {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
-      overlayWindow.showInactive();
+      ensureOverlayShownInactive();
       sendTrayCommand({ type: 'show' });
     }
   });
@@ -343,18 +365,27 @@ if (hasSingleInstanceLock) {
     rebuildTrayMenu();
     tray.on('click', () => {
       if (process.platform !== 'darwin') {
+        ensureOverlayShownInactive();
         sendTrayCommand({ type: 'show' });
       }
     });
 
     ipcMain.on(
       'desktop:set-ignore-mouse',
-      (_event, payload: { ignore?: boolean; forward?: boolean }) => {
+      (event, payload: { ignore?: boolean; forward?: boolean }) => {
+        if (!isAllowedIpcSender(event.senderFrame?.url, allowedOrigin)) return;
         applyIgnoreMouse(Boolean(payload?.ignore), payload?.forward !== false);
       },
     );
 
-    ipcMain.on('desktop:sync-tray', (_event, next: Partial<DesktopTrayState>) => {
+    ipcMain.on('desktop:focus-window', (event) => {
+      if (!isAllowedIpcSender(event.senderFrame?.url, allowedOrigin)) return;
+      if (!overlayWindow || overlayWindow.isDestroyed()) return;
+      overlayWindow.focus();
+    });
+
+    ipcMain.on('desktop:sync-tray', (event, next: Partial<DesktopTrayState>) => {
+      if (!isAllowedIpcSender(event.senderFrame?.url, allowedOrigin)) return;
       trayState = {
         visible: typeof next.visible === 'boolean' ? next.visible : trayState.visible,
         theme:
@@ -370,11 +401,13 @@ if (hasSingleInstanceLock) {
       rebuildTrayMenu();
     });
 
-    ipcMain.handle('desktop:get-auto-launch', () => {
+    ipcMain.handle('desktop:get-auto-launch', (event) => {
+      if (!isAllowedIpcSender(event.senderFrame?.url, allowedOrigin)) return false;
       return app.getLoginItemSettings().openAtLogin;
     });
 
-    ipcMain.handle('desktop:set-auto-launch', (_event, enabled: boolean) => {
+    ipcMain.handle('desktop:set-auto-launch', (event, enabled: boolean) => {
+      if (!isAllowedIpcSender(event.senderFrame?.url, allowedOrigin)) return false;
       app.setLoginItemSettings({ openAtLogin: Boolean(enabled) });
       const actual = app.getLoginItemSettings().openAtLogin;
       trayState.autoLaunch = actual;

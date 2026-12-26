@@ -30,6 +30,9 @@ const MIME_BY_EXT: Readonly<Record<string, string>> = {
   '.woff2': 'font/woff2',
 };
 
+const OFFLINE_APP_CSP =
+  "default-src 'self' naiwa:; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: naiwa:; media-src 'self' blob: naiwa:; connect-src 'self' naiwa:; font-src 'self' data: naiwa:; object-src 'none'; base-uri 'self'";
+
 export function toWindowLocalCursor(
   screenPt: ScreenPoint,
   windowOrigin: WindowOrigin,
@@ -38,6 +41,45 @@ export function toWindowLocalCursor(
     x: screenPt.x - windowOrigin.x,
     y: screenPt.y - windowOrigin.y,
   };
+}
+
+/**
+ * Builds deterministic response headers for the `naiwa://app/` custom protocol.
+ * Explicitly sets `Accept-Ranges: none` so HTML5 `<audio>` fallback never expects 206 partial ranges,
+ * and attaches strict offline CSP to HTML documents.
+ */
+export function buildProtocolResponseHeaders(
+  mimeType: string,
+  byteLength: number,
+): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Content-Type': mimeType,
+    'Content-Length': String(byteLength),
+    'Accept-Ranges': 'none',
+    'Cache-Control': 'no-cache',
+  };
+  if (mimeType.startsWith('text/html')) {
+    headers['Content-Security-Policy'] = OFFLINE_APP_CSP;
+  }
+  return headers;
+}
+
+/**
+ * Verifies an Electron IPC senderFrame URL belongs strictly to `allowedOrigin`.
+ */
+export function isAllowedIpcSender(
+  senderUrl: string | undefined,
+  allowedOrigin: string,
+): boolean {
+  if (!senderUrl) return false;
+  try {
+    const sender = new URL(senderUrl);
+    const allowed = new URL(allowedOrigin);
+    // WHATWG URL.origin returns "null" for custom schemes like naiwa:, so compare protocol + host explicitly
+    return sender.protocol === allowed.protocol && sender.host === allowed.host;
+  } catch {
+    return false;
+  }
 }
 
 /**

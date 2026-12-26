@@ -37,6 +37,10 @@ const api = {
     });
   },
 
+  focusWindow(): void {
+    ipcRenderer.send('desktop:focus-window');
+  },
+
   syncTrayState(state: DesktopTrayState): void {
     ipcRenderer.send('desktop:sync-tray', state);
   },
