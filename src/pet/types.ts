@@ -59,13 +59,16 @@ export const NAIWA_MIN_PET_SCALE = 0.65;
 export const NAIWA_MAX_PET_SCALE = 1.65;
 export const NAIWA_DEFAULT_PET_SCALE = 1.0;
 
-/** Clamp & round pet_scale to [0.65, 1.65] at 2-decimal precision; fallback to 1.0. */
+/** Clamp & round pet_scale to [0.65, 1.65] at 2-decimal half-up precision; fallback to 1.0. */
 export function normalizePetScale(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return NAIWA_DEFAULT_PET_SCALE;
   }
   const clamped = Math.min(NAIWA_MAX_PET_SCALE, Math.max(NAIWA_MIN_PET_SCALE, value));
-  return Math.round(clamped * 100) / 100;
+  const shifted = Number(`${clamped}e2`);
+  return Number.isFinite(shifted)
+    ? Math.round(shifted) / 100
+    : Math.round(clamped * 100) / 100;
 }
 
 export interface MotivationPreferences {
